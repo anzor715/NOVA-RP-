@@ -29,12 +29,16 @@ jobs:
         run: |
           FOUND=$(find . -maxdepth 3 -name pubspec.yaml | head -n 1)
           echo "APP_DIR=$(dirname "$FOUND")" >> "$GITHUB_OUTPUT"
+          echo "Project dir: $(dirname "$FOUND")"
 
-      - name: Set Gradle version
+      - name: Regenerate Android files
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
-          W="${{ steps.project.outputs.APP_DIR }}/android/gradle/wrapper/gradle-wrapper.properties"
-          sed -i -E 's#gradle-[0-9.]+-(all|bin)\.zip#gradle-9.3.1-all.zip#' "$W"
-          grep distributionUrl "$W"
+          PROJECT_NAME=$(grep -m1 '^name:' pubspec.yaml | awk '{print $2}' | tr -d '"' | tr -d "'")
+          echo "Project name: $PROJECT_NAME"
+          rm -rf android
+          flutter create --platforms=android --project-name "$PROJECT_NAME" .
+          sed -i 's#android:label="[^"]*"#android:label="NOVA RP"#' android/app/src/main/AndroidManifest.xml
 
       - name: Build APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
