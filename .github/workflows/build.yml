@@ -22,7 +22,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
+          flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
 
@@ -45,4 +45,3 @@ jobs:
           name: NOVA-RP-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-error: true
-
