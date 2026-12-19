@@ -50,6 +50,7 @@ jobs:
         run: |
           APP_DIR="${{ steps.project.outputs.APP_DIR }}"
           ANDROID_DIR="$APP_DIR/android"
+          WRAPPER="$ANDROID_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           find "$APP_DIR" -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
 
@@ -65,8 +66,10 @@ jobs:
             fi
           done
 
-          echo "=== Checked AGP/Kotlin lines ==="
-          grep -rnE "7\.4\.2|8\.7\.3|kotlin-gradle-plugin|kotlin\.android|com\.android\.application" "$ANDROID_DIR" 2>/dev/null || true
+          if [ -f "$WRAPPER" ]; then
+            sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER"
+            grep -n "distributionUrl" "$WRAPPER"
+          fi
 
       - name: Install dependencies
         working-directory: ${{ steps.project.outputs.APP_DIR }}
@@ -74,7 +77,12 @@ jobs:
 
       - name: Build release APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
-        run: flutter build apk --release --android-skip-build-dependency-validation
+        run: |
+          WRAPPER="${{ steps.project.outputs.APP_DIR }}/android/gradle/wrapper/gradle-wrapper.properties"
+          if [ -f "$WRAPPER" ]; then
+            sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER"
+          fi
+          flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
