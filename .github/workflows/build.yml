@@ -71,12 +71,15 @@ jobs:
             grep -n "distributionUrl" "$WRAPPER"
           fi
 
-          echo "=== android/build.gradle (lines 1-25) ==="
-          nl -ba "$ANDROID_DIR/build.gradle" | sed -n '1,25p'
-
       - name: Install dependencies
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: flutter pub get
+
+      - name: Show root build.gradle around line 13
+        run: |
+          TARGET=$(find . -path "*/android/build.gradle" | head -n 1)
+          echo "TARGET=$TARGET"
+          nl -ba "$TARGET" | sed -n '1,30p'
 
       - name: Build release APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
@@ -92,5 +95,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-RP-APK
-          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-error: true
+          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app
