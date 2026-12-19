@@ -71,6 +71,9 @@ jobs:
             grep -n "distributionUrl" "$WRAPPER"
           fi
 
+          echo "=== android/build.gradle (lines 1-25) ==="
+          nl -ba "$ANDROID_DIR/build.gradle" | sed -n '1,25p'
+
       - name: Install dependencies
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: flutter pub get
@@ -82,7 +85,8 @@ jobs:
           if [ -f "$WRAPPER" ]; then
             sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER"
           fi
-          flutter build apk --release --android-skip-build-dependency-validation
+          pkill -f GradleDaemon || true
+          flutter build apk --release --android-skip-build-dependency-validation --no-pub
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
