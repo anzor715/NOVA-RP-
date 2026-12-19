@@ -47,9 +47,19 @@ jobs:
           flutter create --platforms=android --project-name "$PROJECT_NAME" .
           sed -i 's#android:label="[^"]*"#android:label="NOVA RP"#' android/app/src/main/AndroidManifest.xml
 
-      - name: Set app icon
+      - name: Build APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
           flutter pub get
-          flutter pub add --dev flutter_launcher_icons
-          printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "ass
+          flutter build apk --release > build.log 2>&1 || {
+            echo "===== ERRORS ====="
+            grep -n -E "Error|error:|Exception|No file|Could not" build.log | head -40
+            exit 1
+          }
+          tail -n 5 build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-RP-APK
+          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-error: true
