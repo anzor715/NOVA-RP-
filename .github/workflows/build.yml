@@ -25,7 +25,6 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
 
@@ -43,98 +42,4 @@ jobs:
               echo "Error: pubspec.yaml not found." >&2
               exit 1
             fi
-            APP_DIR="$(dirname "$FOUND")"
-          fi
-          echo "APP_DIR=$APP_DIR" >> "$GITHUB_OUTPUT"
-          echo "Using project directory: $APP_DIR"
-
-      - name: Set app label to NOVA RP
-        run: |
-          set -euo pipefail
-          MANIFEST="${{ steps.project.outputs.APP_DIR }}/android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ]; then
-            python3 - "$MANIFEST" <<'PY'
-          import re, sys
-          path = sys.argv[1]
-          with open(path, "r", encoding="utf-8") as f:
-              content = f.read()
-          updated, count = re.subn(
-              r'(<application\b[^>]*?android:label=")[^"]*(")',
-              r'\g<1>NOVA RP\2',
-              content,
-              count=1,
-          )
-          if count == 0:
-              updated = re.sub(
-                  r'(<application\b)([^>]*>)',
-                  r'\1 android:label="NOVA RP"\2',
-                  content,
-                  count=1,
-              )
-          with open(path, "w", encoding="utf-8") as f:
-              f.write(updated)
-          PY
-          fi
-
-      - name: Configure Gradle 8.9 and AGP 8.6.0
-        run: |
-          set -euo pipefail
-          APP_DIR="${{ steps.project.outputs.APP_DIR }}"
-          ANDROID_DIR="$APP_DIR/android"
-          GRADLE_PROPS="$ANDROID_DIR/gradle.properties"
-          WRAPPER="$ANDROID_DIR/gradle/wrapper/gradle-wrapper.properties"
-
-          if [ -f "$GRADLE_PROPS" ]; then
-            sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' "$GRADLE_PROPS"
-          fi
-
-          if [ -f "$WRAPPER" ]; then
-            sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER"
-            grep -n "distributionUrl" "$WRAPPER"
-          fi
-
-          python3 - "$ANDROID_DIR" <<'PY'
-          import pathlib, re, sys
-
-          android_dir = pathlib.Path(sys.argv[1])
-          for name in ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"):
-              path = android_dir / name
-              if not path.exists():
-                  continue
-              text = path.read_text(encoding="utf-8")
-              updated = re.sub(
-                  r'(com\.android\.tools\.build:gradle:)[^\s\'"\)]+',
-                  r'\g<1>8.6.0',
-                  text,
-              )
-              updated = re.sub(
-                  r'(id\s*\(?[\'"]com\.android\.application[\'"]\)?\s*version\s*[\'"])[^\'"\)]+([\'"])',
-                  r'\g<1>8.6.0\g<2>',
-                  updated,
-              )
-              updated = re.sub(
-                  r'(com\.android\.application[\'"\s,]+version\s*[\'"])[^\'"\)]+([\'"])',
-                  r'\g<1>8.6.0\g<2>',
-                  updated,
-              )
-              if updated != text:
-                  path.write_text(updated, encoding="utf-8")
-                  print(f"Updated AGP in {path}")
-          PY
-
-      - name: Install dependencies
-        working-directory: ${{ steps.project.outputs.APP_DIR }}
-        run: flutter pub get
-
-      - name: Build release APK
-        working-directory: ${{ steps.project.outputs.APP_DIR }}
-        run: |
-          set -euo pipefail
-          flutter build apk --release --no-pub
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NOVA-RP-APK
-          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-error: true
+            APP_DIR="$(dirname "$FOUND
