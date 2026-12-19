@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,29 +32,60 @@ jobs:
       - name: Locate Flutter project root
         id: project
         run: |
+          set -euo pipefail
           if [ -f "pubspec.yaml" ]; then
             APP_DIR="."
           elif [ -f "NOVA-RP-/pubspec.yaml" ]; then
             APP_DIR="NOVA-RP-"
           else
-            APP_DIR="$(dirname "$(find . -maxdepth 3 -name pubspec.yaml | head -n 1)")"
+            FOUND="$(find . -maxdepth 3 -name pubspec.yaml | head -n 1 || true)"
+            if [ -z "$FOUND" ]; then
+              echo "Error: pubspec.yaml not found." >&2
+              exit 1
+            fi
+            APP_DIR="$(dirname "$FOUND")"
           fi
           echo "APP_DIR=$APP_DIR" >> "$GITHUB_OUTPUT"
           echo "Using project directory: $APP_DIR"
 
       - name: Set app label to NOVA RP
         run: |
+          set -euo pipefail
           MANIFEST="${{ steps.project.outputs.APP_DIR }}/android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
-            sed -i 's/android:label="[^"]*"/android:label="NOVA RP"/g' "$MANIFEST"
+            python3 - "$MANIFEST" <<'PY'
+          import re, sys
+          path = sys.argv[1]
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
+          updated, count = re.subn(
+              r'(<application\b[^>]*?android:label=")[^"]*(")',
+              r'\g<1>NOVA RP\2',
+              content,
+              count=1,
+          )
+          if count == 0:
+              updated = re.sub(
+                  r'(<application\b)([^>]*>)',
+                  r'\1 android:label="NOVA RP"\2',
+                  content,
+                  count=1,
+              )
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(updated)
+          PY
           fi
 
       - name: Clean gradle.properties and set Gradle 8.9 wrapper
         run: |
+          set -euo pipefail
           APP_DIR="${{ steps.project.outputs.APP_DIR }}"
+          GRADLE_PROPS="$APP_DIR/android/gradle.properties"
           WRAPPER="$APP_DIR/android/gradle/wrapper/gradle-wrapper.properties"
 
-          find "$APP_DIR" -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
+          if [ -f "$GRADLE_PROPS" ]; then
+            sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' "$GRADLE_PROPS"
+          fi
 
           if [ -f "$WRAPPER" ]; then
             sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER"
@@ -62,18 +96,22 @@ jobs:
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: flutter pub get
 
-      - name: Show root build.gradle around line 13
-        if: always()
+      - name: Debug Gradle files on failure
+        if: failure()
         run: |
-          TARGET=$(find . -path "*/android/build.gradle" | head -n 1)
-          echo "TARGET=$TARGET"
-          nl -ba "$TARGET" | sed -n '1,30p'
+          APP_DIR="${{ steps.project.outputs.APP_DIR }}"
+          for f in "$APP_DIR/android/build.gradle" "$APP_DIR/android/settings.gradle" "$APP_DIR/android/settings.gradle.kts"; do
+            if [ -f "$f" ]; then
+              echo "=== $f ==="
+              nl -ba "$f" | sed -n '1,40p'
+            fi
+          done
 
       - name: Build release APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
-          pkill -f GradleDaemon || true
-          flutter build apk --release --android-skip-build-dependency-validation --no-pub
+          set -euo pipefail
+          flutter build apk --release --no-pub
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
