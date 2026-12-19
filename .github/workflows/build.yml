@@ -17,7 +17,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -26,21 +26,35 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Locate Flutter project root
+        id: project
+        run: |
+          if [ -f "pubspec.yaml" ]; then
+            APP_DIR="."
+          elif [ -f "NOVA-RP-/pubspec.yaml" ]; then
+            APP_DIR="NOVA-RP-"
+          else
+            APP_DIR="$(dirname "$(find . -maxdepth 3 -name pubspec.yaml | head -n 1)")"
+          fi
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_OUTPUT"
+          echo "Using project directory: $APP_DIR"
+
       - name: Set app label to NOVA RP
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          MANIFEST="${{ steps.project.outputs.APP_DIR }}/android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
             sed -i 's/android:label="[^"]*"/android:label="NOVA RP"/g' "$MANIFEST"
           fi
 
       - name: Fix Gradle properties & AGP
         run: |
-          find . -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
+          APP_DIR="${{ steps.project.outputs.APP_DIR }}"
+          find "$APP_DIR" -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
 
-          SETTINGS_GRADLE="android/settings.gradle"
-          SETTINGS_KTS="android/settings.gradle.kts"
-          BUILD_GRADLE="android/build.gradle"
-          WRAPPER_PROPS="android/gradle/wrapper/gradle-wrapper.properties"
+          SETTINGS_GRADLE="$APP_DIR/android/settings.gradle"
+          SETTINGS_KTS="$APP_DIR/android/settings.gradle.kts"
+          BUILD_GRADLE="$APP_DIR/android/build.gradle"
+          WRAPPER_PROPS="$APP_DIR/android/gradle/wrapper/gradle-wrapper.properties"
 
           if [ -f "$SETTINGS_GRADLE" ]; then
             sed -i -E 's/(com\.android\.application["'\'']?\s+version\s+["'\''])[^"'\'']+/\18.7.3/g' "$SETTINGS_GRADLE"
@@ -60,14 +74,17 @@ jobs:
           fi
 
       - name: Install dependencies
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: flutter pub get
 
       - name: Build release APK
-        run: flutter build apk --release
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
+        run: flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-RP-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-error: true
+
