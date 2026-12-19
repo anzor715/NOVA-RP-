@@ -12,7 +12,7 @@ class ServerRepository {
   /// Returns a list of [Server] objects.
   List<Server> fetchServers() {
     final servers = [
-      Server('188.127.241.74', 2037),
+      Server('51.38.205.167', 12313),
     ];
 
     return servers;
