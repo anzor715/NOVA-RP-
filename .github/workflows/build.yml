@@ -46,32 +46,10 @@ jobs:
             sed -i 's/android:label="[^"]*"/android:label="NOVA RP"/g' "$MANIFEST"
           fi
 
-      - name: Fix Gradle properties & AGP
+      - name: Clean legacy Gradle flags
         run: |
           APP_DIR="${{ steps.project.outputs.APP_DIR }}"
           find "$APP_DIR" -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
-
-          SETTINGS_GRADLE="$APP_DIR/android/settings.gradle"
-          SETTINGS_KTS="$APP_DIR/android/settings.gradle.kts"
-          BUILD_GRADLE="$APP_DIR/android/build.gradle"
-          WRAPPER_PROPS="$APP_DIR/android/gradle/wrapper/gradle-wrapper.properties"
-
-          if [ -f "$SETTINGS_GRADLE" ]; then
-            sed -i -E 's/(com\.android\.application["'\'']?\s+version\s+["'\''])[^"'\'']+/\18.7.3/g' "$SETTINGS_GRADLE"
-            sed -i -E 's/(com\.android\.library["'\'']?\s+version\s+["'\''])[^"'\'']+/\18.7.3/g' "$SETTINGS_GRADLE"
-          fi
-
-          if [ -f "$SETTINGS_KTS" ]; then
-            sed -i -E 's/(id\("com\.android\.application"\)\s+version\s+")[^"]+/\18.7.3/g' "$SETTINGS_KTS"
-          fi
-
-          if [ -f "$BUILD_GRADLE" ]; then
-            sed -i -E 's/(com\.android\.tools\.build:gradle:)[^"'\'' ]+/\18.7.3/g' "$BUILD_GRADLE"
-          fi
-
-          if [ -f "$WRAPPER_PROPS" ]; then
-            sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER_PROPS"
-          fi
 
       - name: Install dependencies
         working-directory: ${{ steps.project.outputs.APP_DIR }}
@@ -87,4 +65,3 @@ jobs:
           name: NOVA-RP-APK
           path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-error: true
-
