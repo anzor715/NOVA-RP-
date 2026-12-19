@@ -46,25 +46,12 @@ jobs:
             sed -i 's/android:label="[^"]*"/android:label="NOVA RP"/g' "$MANIFEST"
           fi
 
-      - name: Fix AGP 8.7.3, Kotlin & Gradle properties
+      - name: Clean gradle.properties and set Gradle 8.9 wrapper
         run: |
           APP_DIR="${{ steps.project.outputs.APP_DIR }}"
-          ANDROID_DIR="$APP_DIR/android"
-          WRAPPER="$ANDROID_DIR/gradle/wrapper/gradle-wrapper.properties"
+          WRAPPER="$APP_DIR/android/gradle/wrapper/gradle-wrapper.properties"
 
           find "$APP_DIR" -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
-
-          for f in "$ANDROID_DIR/settings.gradle" "$ANDROID_DIR/settings.gradle.kts" "$ANDROID_DIR/build.gradle" "$ANDROID_DIR/app/build.gradle"; do
-            if [ -f "$f" ]; then
-              sed -i -E 's/7\.4\.2/8.7.3/g' "$f"
-              sed -i -E 's/(com\.android\.application["'\'']?\s+version\s+["'\''])[^"'\'']+/\18.7.3/g' "$f"
-              sed -i -E 's/(com\.android\.library["'\'']?\s+version\s+["'\''])[^"'\'']+/\18.7.3/g' "$f"
-              sed -i -E 's/(com\.android\.tools\.build:gradle:)[^"'\'' ]+/\18.7.3/g' "$f"
-              sed -i -E 's/(org\.jetbrains\.kotlin\.android["'\'']?\s+version\s+["'\''])[^"'\'']+/\12.0.21/g' "$f"
-              sed -i -E 's/(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[^"'\'' ]+/\12.0.21/g' "$f"
-              sed -i -E 's/(kotlin_version\s*=\s*["'\''])[^"'\'']+/\12.0.21/g' "$f"
-            fi
-          done
 
           if [ -f "$WRAPPER" ]; then
             sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER"
@@ -76,6 +63,7 @@ jobs:
         run: flutter pub get
 
       - name: Show root build.gradle around line 13
+        if: always()
         run: |
           TARGET=$(find . -path "*/android/build.gradle" | head -n 1)
           echo "TARGET=$TARGET"
@@ -84,10 +72,6 @@ jobs:
       - name: Build release APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
-          WRAPPER="${{ steps.project.outputs.APP_DIR }}/android/gradle/wrapper/gradle-wrapper.properties"
-          if [ -f "$WRAPPER" ]; then
-            sed -i -E 's|(distributionUrl=.*gradle-)[^-]+(-all\.zip)|\18.9\2|g' "$WRAPPER"
-          fi
           pkill -f GradleDaemon || true
           flutter build apk --release --android-skip-build-dependency-validation --no-pub
 
@@ -95,4 +79,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-RP-APK
-          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app
+          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-error: true
