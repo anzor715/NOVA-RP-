@@ -31,6 +31,13 @@ jobs:
           echo "APP_DIR=$(dirname "$FOUND")" >> "$GITHUB_OUTPUT"
           echo "Project dir: $(dirname "$FOUND")"
 
+      - name: Fix icon path
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
+        run: |
+          mkdir -p assets/images
+          cp assets/ic_icon.png assets/images/ic_icon.png
+          ls -la assets assets/images
+
       - name: Regenerate Android files
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
@@ -39,6 +46,14 @@ jobs:
           rm -rf android
           flutter create --platforms=android --project-name "$PROJECT_NAME" .
           sed -i 's#android:label="[^"]*"#android:label="NOVA RP"#' android/app/src/main/AndroidManifest.xml
+
+      - name: Set app icon
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
+        run: |
+          flutter pub get
+          flutter pub add --dev flutter_launcher_icons
+          printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "assets/ic_icon.png"\n' > flutter_launcher_icons.yaml
+          dart run flutter_launcher_icons
 
       - name: Build APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
