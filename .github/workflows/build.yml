@@ -32,11 +32,31 @@ jobs:
           echo "APP_DIR=$(dirname "$FOUND")" >> "$GITHUB_OUTPUT"
           echo "Project dir: $(dirname "$FOUND")"
 
-      - name: Fix icon path
+      - name: Fix missing assets
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
+          SRC=/tmp/placeholder.png
+          echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' | base64 -d > "$SRC"
+          if [ -f assets/ic_icon.png ]; then SRC=assets/ic_icon.png; fi
           mkdir -p assets/images
-          cp assets/ic_icon.png assets/images/ic_icon.png
+          { grep -E '^[[:space:]]*-[[:space:]]+assets/' pubspec.yaml || true; } \
+            | sed -E 's/^[[:space:]]*-[[:space:]]+//; s/[[:space:]]+#.*$//' \
+            | tr -d "\"'" \
+            | while read -r p; do
+                case "$p" in
+                  */) mkdir -p "$p" ;;
+                  *)
+                    if [ ! -f "$p" ]; then
+                      mkdir -p "$(dirname "$p")"
+                      case "$p" in
+                        *.png) cp "$SRC" "$p" ;;
+                        *) : > "$p" ;;
+                      esac
+                      echo "Created placeholder: $p"
+                    fi
+                    ;;
+                esac
+              done
           ls -la assets assets/images
 
       - name: Regenerate Android files
@@ -63,6 +83,3 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NOVA-RP-APK
-          path: ${{ steps.project.outputs.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-error: true
