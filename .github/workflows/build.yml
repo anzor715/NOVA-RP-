@@ -33,8 +33,10 @@ jobs:
             sed -i 's/android:label="[^"]*"/android:label="NOVA RP"/g' "$MANIFEST"
           fi
 
-      - name: Bump Android Gradle Plugin to 8.5.2+
+      - name: Fix Gradle properties & AGP
         run: |
+          find . -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
+
           SETTINGS_GRADLE="android/settings.gradle"
           SETTINGS_KTS="android/settings.gradle.kts"
           BUILD_GRADLE="android/build.gradle"
