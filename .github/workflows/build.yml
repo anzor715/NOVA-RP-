@@ -17,10 +17,11 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.27.0'
           channel: 'stable'
           cache: true
 
@@ -52,8 +53,10 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --release > build.log 2>&1 || {
-            echo "===== ERRORS ====="
-            grep -n -E "Error|error:|Exception|No file|Could not" build.log | head -40
+            echo "===== FIRST ERRORS ====="
+            grep -n -B2 -A8 -E "No file or variants|Error detected|error:|Error:|What went wrong" build.log | head -60
+            echo "===== LAST 40 LINES ====="
+            tail -n 40 build.log
             exit 1
           }
           tail -n 5 build.log
