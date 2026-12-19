@@ -76,12 +76,13 @@ jobs:
           PY
           fi
 
-      - name: Clean gradle.properties and set Gradle 8.9 wrapper
+      - name: Configure Gradle 8.9 and AGP 8.6.0
         run: |
           set -euo pipefail
           APP_DIR="${{ steps.project.outputs.APP_DIR }}"
-          GRADLE_PROPS="$APP_DIR/android/gradle.properties"
-          WRAPPER="$APP_DIR/android/gradle/wrapper/gradle-wrapper.properties"
+          ANDROID_DIR="$APP_DIR/android"
+          GRADLE_PROPS="$ANDROID_DIR/gradle.properties"
+          WRAPPER="$ANDROID_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           if [ -f "$GRADLE_PROPS" ]; then
             sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' "$GRADLE_PROPS"
@@ -92,20 +93,38 @@ jobs:
             grep -n "distributionUrl" "$WRAPPER"
           fi
 
+          python3 - "$ANDROID_DIR" <<'PY'
+          import pathlib, re, sys
+
+          android_dir = pathlib.Path(sys.argv[1])
+          for name in ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"):
+              path = android_dir / name
+              if not path.exists():
+                  continue
+              text = path.read_text(encoding="utf-8")
+              updated = re.sub(
+                  r'(com\.android\.tools\.build:gradle:)[^\s\'"\)]+',
+                  r'\g<1>8.6.0',
+                  text,
+              )
+              updated = re.sub(
+                  r'(id\s*\(?[\'"]com\.android\.application[\'"]\)?\s*version\s*[\'"])[^\'"\)]+([\'"])',
+                  r'\g<1>8.6.0\g<2>',
+                  updated,
+              )
+              updated = re.sub(
+                  r'(com\.android\.application[\'"\s,]+version\s*[\'"])[^\'"\)]+([\'"])',
+                  r'\g<1>8.6.0\g<2>',
+                  updated,
+              )
+              if updated != text:
+                  path.write_text(updated, encoding="utf-8")
+                  print(f"Updated AGP in {path}")
+          PY
+
       - name: Install dependencies
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: flutter pub get
-
-      - name: Debug Gradle files on failure
-        if: failure()
-        run: |
-          APP_DIR="${{ steps.project.outputs.APP_DIR }}"
-          for f in "$APP_DIR/android/build.gradle" "$APP_DIR/android/settings.gradle" "$APP_DIR/android/settings.gradle.kts"; do
-            if [ -f "$f" ]; then
-              echo "=== $f ==="
-              nl -ba "$f" | sed -n '1,40p'
-            fi
-          done
 
       - name: Build release APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
