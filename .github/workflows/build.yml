@@ -46,10 +46,27 @@ jobs:
             sed -i 's/android:label="[^"]*"/android:label="NOVA RP"/g' "$MANIFEST"
           fi
 
-      - name: Clean legacy Gradle flags
+      - name: Fix AGP 8.7.3, Kotlin & Gradle properties
         run: |
           APP_DIR="${{ steps.project.outputs.APP_DIR }}"
+          ANDROID_DIR="$APP_DIR/android"
+
           find "$APP_DIR" -name "gradle.properties" -exec sed -i '/android\.bundle\.enableUncompressedNativeLibs/d' {} +
+
+          for f in "$ANDROID_DIR/settings.gradle" "$ANDROID_DIR/settings.gradle.kts" "$ANDROID_DIR/build.gradle" "$ANDROID_DIR/app/build.gradle"; do
+            if [ -f "$f" ]; then
+              sed -i -E 's/7\.4\.2/8.7.3/g' "$f"
+              sed -i -E 's/(com\.android\.application["'\'']?\s+version\s+["'\''])[^"'\'']+/\18.7.3/g' "$f"
+              sed -i -E 's/(com\.android\.library["'\'']?\s+version\s+["'\''])[^"'\'']+/\18.7.3/g' "$f"
+              sed -i -E 's/(com\.android\.tools\.build:gradle:)[^"'\'' ]+/\18.7.3/g' "$f"
+              sed -i -E 's/(org\.jetbrains\.kotlin\.android["'\'']?\s+version\s+["'\''])[^"'\'']+/\12.0.21/g' "$f"
+              sed -i -E 's/(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[^"'\'' ]+/\12.0.21/g' "$f"
+              sed -i -E 's/(kotlin_version\s*=\s*["'\''])[^"'\'']+/\12.0.21/g' "$f"
+            fi
+          done
+
+          echo "=== Checked AGP/Kotlin lines ==="
+          grep -rnE "7\.4\.2|8\.7\.3|kotlin-gradle-plugin|kotlin\.android|com\.android\.application" "$ANDROID_DIR" 2>/dev/null || true
 
       - name: Install dependencies
         working-directory: ${{ steps.project.outputs.APP_DIR }}
