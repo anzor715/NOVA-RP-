@@ -1,4 +1,4 @@
-name: .github/workflows/build.yml
+name: Build NOVA RP APK
 
 on:
   workflow_dispatch:
@@ -45,3 +45,4 @@ jobs:
           name: NOVA-RP-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-error: true
+
