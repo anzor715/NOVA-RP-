@@ -55,12 +55,15 @@ jobs:
           printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "assets/ic_icon.png"\n' > flutter_launcher_icons.yaml
           dart run flutter_launcher_icons
 
-      - name: Build APK
+      -       - name: Build APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
           flutter pub get
-          flutter build apk --release
-
+          flutter build apk --release > build.log 2>&1 || {
+            echo "===== ERRORS ====="
+            grep -n -E "Error|error:|Exception|No file|Could not" build.log | head -40
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: NOVA-RP-APK
