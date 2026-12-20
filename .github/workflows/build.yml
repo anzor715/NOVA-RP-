@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SERVER_NAME: 'NOVA RP'
-      SERVER_IP: '127.0.0.1'
-      SERVER_PORT: '7777'
+      SERVER_IP: '188.127.241.74'
+      SERVER_PORT: '2037'
       DISCORD_URL: 'https://discord.com'
       SITE_URL: 'https://example.com'
       INSTAGRAM_URL: 'https://www.instagram.com/h2d6_'
