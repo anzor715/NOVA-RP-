@@ -331,7 +331,7 @@ jobs:
             Widget _logo() {
               return Image.asset(
                 'assets/images/nova_logo.img',
-                height: 64,
+                height: 70,
                 errorBuilder: (_, __, ___) => const Text(
                   kServerName,
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 2),
@@ -341,19 +341,19 @@ jobs:
 
             Widget _socials() {
               Widget btn(IconData icon, String url) => Padding(
-                    padding: const EdgeInsets.only(right: 12),
+                    padding: const EdgeInsets.only(right: 10),
                     child: InkWell(
                       onTap: () => _open(url),
                       borderRadius: BorderRadius.circular(30),
                       child: Container(
-                        width: 52,
-                        height: 52,
+                        width: 46,
+                        height: 46,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: const Color(0x66000000),
                           border: Border.all(color: const Color(0x33FFFFFF)),
                         ),
-                        child: Icon(icon, color: Colors.white, size: 26),
+                        child: Icon(icon, color: Colors.white, size: 23),
                       ),
                     ),
                   );
@@ -370,7 +370,7 @@ jobs:
             Widget _serverPanel() {
               final status = _online ? '${_players ?? 0} لاعب متصل' : 'غير متصل';
               return SizedBox(
-                width: 360,
+                width: 230,
                 child: Directionality(
                   textDirection: TextDirection.rtl,
                   child: Column(
@@ -378,10 +378,10 @@ jobs:
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
                           color: const Color(0x80000000),
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: const Color(0x33FFFFFF)),
                         ),
                         child: Row(
@@ -390,36 +390,36 @@ jobs:
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: const [
-                                Text('السيرفر', style: TextStyle(fontSize: 14, color: Colors.white60)),
-                                Text(kServerName, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+                                Text('السيرفر', style: TextStyle(fontSize: 10, color: Colors.white60)),
+                                Text(kServerName, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                               ],
                             ),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Container(
-                                  width: 10,
-                                  height: 10,
+                                  width: 7,
+                                  height: 7,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     color: _online ? const Color(0xFF2ECC71) : Colors.redAccent,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Text(status, style: const TextStyle(fontSize: 15)),
+                                const SizedBox(width: 5),
+                                Text(status, style: const TextStyle(fontSize: 11)),
                               ],
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 7),
                       GestureDetector(
                         onTap: _play,
                         child: Container(
-                          height: 76,
-                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(22),
+                            borderRadius: BorderRadius.circular(14),
                             gradient: const LinearGradient(
                               colors: [Color(0xFFFF9A1F), Color(0xFFFFB347)],
                             ),
@@ -428,17 +428,17 @@ jobs:
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Container(
-                                width: 52,
-                                height: 52,
+                                width: 32,
+                                height: 32,
                                 decoration: const BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: Color(0x33000000),
                                 ),
-                                child: const Icon(Icons.play_arrow_rounded, size: 34, color: Color(0xFF1A1A1A)),
+                                child: const Icon(Icons.play_arrow_rounded, size: 22, color: Color(0xFF1A1A1A)),
                               ),
                               const Text(
                                 'العب',
-                                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: Color(0xFF1A1A1A)),
+                                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF1A1A1A)),
                               ),
                             ],
                           ),
