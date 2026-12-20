@@ -11,6 +11,13 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      SERVER_NAME: 'NOVA RP'
+      SERVER_IP: '127.0.0.1'
+      SERVER_PORT: '7777'
+      DISCORD_URL: 'https://discord.com'
+      SITE_URL: 'https://example.com'
+      INSTAGRAM_URL: 'https://www.instagram.com/h2d6_'
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +53,39 @@ jobs:
             fi
           done
 
+      - name: Register launcher images
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
+        run: |
+          mkdir -p assets/images
+          for n in nova_bg nova_logo; do
+            f=$(ls assets/images/$n.* 2>/dev/null | grep -v '\.img$' | head -n 1 || true)
+            if [ -n "$f" ]; then
+              cp "$f" "assets/images/$n.img"
+              echo "Found $f"
+            fi
+          done
+          python3 - <<'PY'
+          import os, re
+          p = 'pubspec.yaml'
+          s = open(p, encoding='utf-8').read()
+          add = [a for a in ('assets/images/nova_bg.img', 'assets/images/nova_logo.img') if os.path.exists(a) and a not in s]
+          if add:
+              m = re.search(r'^([ \t]*)assets:[ \t]*\r?\n((?:[ \t]*#.*\r?\n)*)([ \t]*)-', s, re.M)
+              if m:
+                  ind = m.group(3)
+                  pos = m.end(2)
+                  s = s[:pos] + ''.join(ind + '- ' + a + '\n' for a in add) + s[pos:]
+              else:
+                  m = re.search(r'^flutter:[ \t]*\r?\n', s, re.M)
+                  block = '  assets:\n' + ''.join('    - ' + a + '\n' for a in add)
+                  if m:
+                      s = s[:m.end()] + block + s[m.end():]
+                  else:
+                      s = s + '\nflutter:\n' + block
+              open(p, 'w', encoding='utf-8').write(s)
+              print('Registered:', add)
+          PY
+
       - name: Regenerate Android files
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
@@ -53,6 +93,414 @@ jobs:
           rm -rf android
           flutter create --platforms=android --project-name "$PROJECT_NAME" .
           sed -i 's#android:label="[^"]*"#android:label="NOVA RP"#' android/app/src/main/AndroidManifest.xml
+
+      - name: Android settings
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
+          sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' "$M"
+          grep -n -E "INTERNET|screenOrientation" "$M"
+
+      - name: Write launcher screen
+        working-directory: ${{ steps.project.outputs.APP_DIR }}
+        run: |
+          mkdir -p lib
+          cat > lib/main.dart <<'DARTEOF'
+          import 'dart:async';
+          import 'dart:io';
+
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
+          import 'package:url_launcher/url_launcher.dart';
+
+          const String kServerName = '__SERVER_NAME__';
+          const String kServerHost = '__SERVER_IP__';
+          const int kServerPort = __SERVER_PORT__;
+          const String kDiscordUrl = '__DISCORD_URL__';
+          const String kSiteUrl = '__SITE_URL__';
+          const String kInstagramUrl = '__INSTAGRAM_URL__';
+
+          Future<void> main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            await SystemChrome.setPreferredOrientations([
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ]);
+            await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+            runApp(const NovaApp());
+          }
+
+          class NovaApp extends StatelessWidget {
+            const NovaApp({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                title: kServerName,
+                theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
+                home: const LauncherPage(),
+              );
+            }
+          }
+
+          Future<(int, int)?> queryServer(String host, int port) async {
+            RawDatagramSocket? socket;
+            try {
+              final addrs = await InternetAddress.lookup(host, type: InternetAddressType.IPv4)
+                  .timeout(const Duration(seconds: 4));
+              if (addrs.isEmpty) return null;
+              final ip = addrs.first;
+              final packet = <int>[
+                0x53, 0x41, 0x4D, 0x50,
+                ...ip.rawAddress,
+                port & 0xFF,
+                (port >> 8) & 0xFF,
+                0x69,
+              ];
+              final sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+              socket = sock;
+              final completer = Completer<(int, int)?>();
+              final sub = sock.listen((event) {
+                if (event == RawSocketEvent.read) {
+                  final dg = sock.receive();
+                  if (dg != null && dg.data.length >= 16 && !completer.isCompleted) {
+                    final d = dg.data;
+                    completer.complete((d[12] | (d[13] << 8), d[14] | (d[15] << 8)));
+                  }
+                }
+              });
+              sock.send(packet, ip, port);
+              final result = await completer.future
+                  .timeout(const Duration(seconds: 4), onTimeout: () => null);
+              await sub.cancel();
+              return result;
+            } catch (_) {
+              return null;
+            } finally {
+              socket?.close();
+            }
+          }
+
+          class LauncherPage extends StatefulWidget {
+            const LauncherPage({super.key});
+
+            @override
+            State<LauncherPage> createState() => _LauncherPageState();
+          }
+
+          class _LauncherPageState extends State<LauncherPage> {
+            String _nick = '';
+            int? _players;
+            bool _online = false;
+            Timer? _timer;
+
+            @override
+            void initState() {
+              super.initState();
+              _loadNick();
+              _refresh();
+              _timer = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
+            }
+
+            @override
+            void dispose() {
+              _timer?.cancel();
+              super.dispose();
+            }
+
+            Future<void> _loadNick() async {
+              final prefs = await SharedPreferences.getInstance();
+              final saved = prefs.getString('nick') ?? '';
+              if (!mounted) return;
+              setState(() => _nick = saved);
+              if (saved.isEmpty) {
+                WidgetsBinding.instance.addPostFrameCallback((_) => _askNick());
+              }
+            }
+
+            Future<void> _refresh() async {
+              final info = await queryServer(kServerHost, kServerPort);
+              if (!mounted) return;
+              setState(() {
+                _online = info != null;
+                _players = info?.$1;
+              });
+            }
+
+            Future<void> _askNick() async {
+              final controller = TextEditingController(text: _nick);
+              final result = await showDialog<String>(
+                context: context,
+                barrierDismissible: _nick.isNotEmpty,
+                builder: (ctx) => Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: AlertDialog(
+                    title: const Text('اسم اللاعب'),
+                    content: TextField(
+                      controller: controller,
+                      autofocus: true,
+                      maxLength: 24,
+                      decoration: const InputDecoration(hintText: 'مثال: Name_Surname'),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () {
+                          final v = controller.text.trim();
+                          if (v.isNotEmpty) Navigator.of(ctx).pop(v);
+                        },
+                        child: const Text('حفظ'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+              if (result == null || result.isEmpty) return;
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString('nick', result);
+              if (!mounted) return;
+              setState(() => _nick = result);
+            }
+
+            Future<void> _open(String url) async {
+              try {
+                await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+              } catch (_) {}
+            }
+
+            Future<void> _play() async {
+              if (_nick.isEmpty) {
+                await _askNick();
+                if (_nick.isEmpty) return;
+              }
+              final address = '$kServerHost:$kServerPort';
+              await Clipboard.setData(ClipboardData(text: address));
+              bool opened = false;
+              try {
+                opened = await launchUrl(
+                  Uri.parse('samp://$address'),
+                  mode: LaunchMode.externalApplication,
+                );
+              } catch (_) {
+                opened = false;
+              }
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: Text(opened
+                        ? 'جاري تشغيل اللعبة... الاسم: $_nick'
+                        : 'تم نسخ العنوان $address. افتح اللعبة وادخله، واسمك: $_nick'),
+                  ),
+                ),
+              );
+            }
+
+            Widget _nickPill() {
+              return GestureDetector(
+                onTap: _askNick,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0x66000000),
+                    borderRadius: BorderRadius.circular(40),
+                    border: Border.all(color: const Color(0x22FFFFFF)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircleAvatar(
+                        radius: 16,
+                        backgroundColor: Color(0x33FFFFFF),
+                        child: Icon(Icons.person, color: Colors.white70, size: 20),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        _nick.isEmpty ? 'اختر اسمك' : _nick,
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            Widget _logo() {
+              return Image.asset(
+                'assets/images/nova_logo.img',
+                height: 64,
+                errorBuilder: (_, __, ___) => const Text(
+                  kServerName,
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: 2),
+                ),
+              );
+            }
+
+            Widget _socials() {
+              Widget btn(IconData icon, String url) => Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: InkWell(
+                      onTap: () => _open(url),
+                      borderRadius: BorderRadius.circular(30),
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0x66000000),
+                          border: Border.all(color: const Color(0x33FFFFFF)),
+                        ),
+                        child: Icon(icon, color: Colors.white, size: 26),
+                      ),
+                    ),
+                  );
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  btn(Icons.forum_rounded, kDiscordUrl),
+                  btn(Icons.public, kSiteUrl),
+                  btn(Icons.camera_alt_outlined, kInstagramUrl),
+                ],
+              );
+            }
+
+            Widget _serverPanel() {
+              final status = _online ? '${_players ?? 0} لاعب متصل' : 'غير متصل';
+              return SizedBox(
+                width: 360,
+                child: Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: const Color(0x80000000),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0x33FFFFFF)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: const [
+                                Text('السيرفر', style: TextStyle(fontSize: 14, color: Colors.white60)),
+                                Text(kServerName, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+                              ],
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _online ? const Color(0xFF2ECC71) : Colors.redAccent,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(status, style: const TextStyle(fontSize: 15)),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      GestureDetector(
+                        onTap: _play,
+                        child: Container(
+                          height: 76,
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(22),
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFF9A1F), Color(0xFFFFB347)],
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Container(
+                                width: 52,
+                                height: 52,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(0x33000000),
+                                ),
+                                child: const Icon(Icons.play_arrow_rounded, size: 34, color: Color(0xFF1A1A1A)),
+                              ),
+                              const Text(
+                                'العب',
+                                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: Color(0xFF1A1A1A)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                backgroundColor: Colors.black,
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.asset(
+                      'assets/images/nova_bg.img',
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF1B1035), Color(0xFF3A1C71), Color(0xFF0B0B14)],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x59000000), Color(0x00000000), Color(0x8C000000)],
+                        ),
+                      ),
+                    ),
+                    SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Align(alignment: Alignment.topLeft, child: _nickPill()),
+                            Align(alignment: Alignment.topCenter, child: _logo()),
+                            Align(alignment: Alignment.bottomLeft, child: _socials()),
+                            Align(alignment: Alignment.bottomRight, child: _serverPanel()),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+          DARTEOF
+          sed -i "s#__SERVER_NAME__#${SERVER_NAME}#g; s#__SERVER_IP__#${SERVER_IP}#g; s#__SERVER_PORT__#${SERVER_PORT}#g; s#__DISCORD_URL__#${DISCORD_URL}#g; s#__SITE_URL__#${SITE_URL}#g; s#__INSTAGRAM_URL__#${INSTAGRAM_URL}#g" lib/main.dart
+          flutter pub add shared_preferences url_launcher
 
       - name: Build APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
@@ -73,7 +521,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk NOVA-RP.apk
-          gh release create "v${{ github.run_number }}" NOVA-RP.apk --repo "${{ github.repository }}" --title "NOVA RP v${{ github.run_number }}" --notes "Automatic build"
+          TAG="v${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create "$TAG" NOVA-RP.apk --repo "${{ github.repository }}" --title "NOVA RP $TAG" --notes "Automatic build"
 
       - uses: actions/upload-artifact@v4
         with:
