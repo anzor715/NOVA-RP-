@@ -18,6 +18,9 @@ jobs:
       DISCORD_URL: 'https://discord.com'
       SITE_URL: 'https://example.com'
       INSTAGRAM_URL: 'https://www.instagram.com/h2d6_'
+      CLIENT_PACKAGES: 'ro.alynsampmobile.launcher,ru.unisamp_mobile.launcher'
+      CLIENT_NAMES: 'resa multiplayer,alyn sa-mp,sa-mp launcher'
+      CLIENT_DOWNLOAD_URL: 'https://resa-mp.com'
     steps:
       - uses: actions/checkout@v4
 
@@ -98,9 +101,13 @@ jobs:
         working-directory: ${{ steps.project.outputs.APP_DIR }}
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
+          QUERIES=""
+          for pkg in $(echo "$CLIENT_PACKAGES" | tr ',' ' '); do
+            QUERIES="$QUERIES<package android:name=\"$pkg\"/>"
+          done
+          sed -i "s#<application#<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.QUERY_ALL_PACKAGES\"/>\n    <queries>$QUERIES</queries>\n    <application#" "$M"
           sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' "$M"
-          grep -n -E "INTERNET|screenOrientation" "$M"
+          grep -n -E "INTERNET|QUERY_ALL|queries|screenOrientation" "$M"
 
       - name: Write launcher screen
         working-directory: ${{ steps.project.outputs.APP_DIR }}
@@ -110,8 +117,11 @@ jobs:
           import 'dart:async';
           import 'dart:io';
 
+          import 'package:android_intent_plus/android_intent.dart';
+          import 'package:android_intent_plus/flag.dart';
           import 'package:flutter/material.dart';
           import 'package:flutter/services.dart';
+          import 'package:installed_apps/installed_apps.dart';
           import 'package:shared_preferences/shared_preferences.dart';
           import 'package:url_launcher/url_launcher.dart';
 
@@ -121,6 +131,9 @@ jobs:
           const String kDiscordUrl = '__DISCORD_URL__';
           const String kSiteUrl = '__SITE_URL__';
           const String kInstagramUrl = '__INSTAGRAM_URL__';
+          const String kClientPackagesRaw = '__CLIENT_PACKAGES__';
+          const String kClientNamesRaw = '__CLIENT_NAMES__';
+          const String kClientDownloadUrl = '__CLIENT_DOWNLOAD_URL__';
 
           Future<void> main() async {
             WidgetsFlutterBinding.ensureInitialized();
@@ -396,6 +409,153 @@ jobs:
               } catch (_) {}
             }
 
+            Future<bool> _openByPackage() async {
+              final packages = kClientPackagesRaw
+                  .split(',')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty);
+              for (final pkg in packages) {
+                try {
+                  final intent = AndroidIntent(
+                    action: 'android.intent.action.MAIN',
+                    category: 'android.intent.category.LAUNCHER',
+                    package: pkg,
+                    flags: <int>[Flag.FLAG_ACTIVITY_NEW_TASK],
+                  );
+                  if (await intent.canResolveActivity() == true) {
+                    await intent.launch();
+                    return true;
+                  }
+                } catch (_) {}
+              }
+              return false;
+            }
+
+            Future<bool> _openByName() async {
+              try {
+                final names = kClientNamesRaw
+                    .split(',')
+                    .map((e) => e.trim().toLowerCase())
+                    .where((e) => e.isNotEmpty)
+                    .toList();
+                final apps = await InstalledApps.getInstalledApps(true, false);
+                for (final a in apps) {
+                  final label = (a.name ?? '').toString().toLowerCase();
+                  final pkg = (a.packageName ?? '').toString();
+                  if (pkg.isEmpty) continue;
+                  for (final n in names) {
+                    if (label.contains(n)) {
+                      final ok = await InstalledApps.startApp(pkg);
+                      if (ok == true) return true;
+                    }
+                  }
+                }
+              } catch (_) {}
+              return false;
+            }
+
+            Future<bool> _openClient() async {
+              if (await _openByPackage()) return true;
+              return _openByName();
+            }
+
+            Future<void> _showClientMissing(String address) async {
+              await showDialog<void>(
+                context: context,
+                barrierColor: const Color(0xB3000000),
+                builder: (ctx) => Dialog(
+                  backgroundColor: Colors.transparent,
+                  insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  child: Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          color: const Color(0xF2121218),
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(color: const Color(0x55FF9A1F)),
+                        ),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'الكلاينت غير مثبّت',
+                                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'ما لقيت كلاينت SA-MP على جوالك.\n'
+                                '1. اضغط تحميل الكلاينت وثبّته.\n'
+                                '2. افتحه مرة وحدة واكتب اسمك: $_nick\n'
+                                '3. أضف السيرفر: $address (تم نسخ العنوان).\n'
+                                '4. ارجع هنا واضغط العب.\n\n'
+                                'إذا هو مثبّت عندك وما فتح، افتحه بنفسك والصق العنوان.',
+                                style: const TextStyle(fontSize: 14, color: Colors.white70, height: 1.7),
+                              ),
+                              const SizedBox(height: 18),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => Navigator.of(ctx).pop(),
+                                      child: Container(
+                                        height: 50,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF1B1D24),
+                                          borderRadius: BorderRadius.circular(18),
+                                          border: Border.all(color: const Color(0x33FFFFFF)),
+                                        ),
+                                        child: const Text(
+                                          'إغلاق',
+                                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        Navigator.of(ctx).pop();
+                                        _open(kClientDownloadUrl);
+                                      },
+                                      child: Container(
+                                        height: 50,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(18),
+                                          gradient: const LinearGradient(
+                                            colors: [Color(0xFFFF9A1F), Color(0xFFFFB347)],
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'تحميل الكلاينت',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF1A1A1A),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
             Future<void> _play() async {
               if (_nick.isEmpty) {
                 await _askNick();
@@ -403,23 +563,27 @@ jobs:
               }
               final address = '$kServerHost:$kServerPort';
               await Clipboard.setData(ClipboardData(text: address));
-              bool opened = false;
-              try {
-                opened = await launchUrl(
-                  Uri.parse('samp://$address'),
-                  mode: LaunchMode.externalApplication,
-                );
-              } catch (_) {
-                opened = false;
+              bool opened = await _openClient();
+              if (!opened) {
+                try {
+                  opened = await launchUrl(
+                    Uri.parse('samp://$address'),
+                    mode: LaunchMode.externalApplication,
+                  );
+                } catch (_) {
+                  opened = false;
+                }
               }
               if (!mounted) return;
+              if (!opened) {
+                await _showClientMissing(address);
+                return;
+              }
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Directionality(
                     textDirection: TextDirection.rtl,
-                    child: Text(opened
-                        ? 'جاري تشغيل اللعبة... الاسم: $_nick'
-                        : 'تم نسخ العنوان $address. افتح اللعبة وادخله، واسمك: $_nick'),
+                    child: Text('تم نسخ العنوان $address. اختر السيرفر بالكلاينت، واسمك: $_nick'),
                   ),
                 ),
               );
@@ -625,8 +789,8 @@ jobs:
             }
           }
           DARTEOF
-          sed -i "s#__SERVER_NAME__#${SERVER_NAME}#g; s#__SERVER_IP__#${SERVER_IP}#g; s#__SERVER_PORT__#${SERVER_PORT}#g; s#__DISCORD_URL__#${DISCORD_URL}#g; s#__SITE_URL__#${SITE_URL}#g; s#__INSTAGRAM_URL__#${INSTAGRAM_URL}#g" lib/main.dart
-          flutter pub add shared_preferences url_launcher
+          sed -i "s#__SERVER_NAME__#${SERVER_NAME}#g; s#__SERVER_IP__#${SERVER_IP}#g; s#__SERVER_PORT__#${SERVER_PORT}#g; s#__DISCORD_URL__#${DISCORD_URL}#g; s#__SITE_URL__#${SITE_URL}#g; s#__INSTAGRAM_URL__#${INSTAGRAM_URL}#g; s#__CLIENT_PACKAGES__#${CLIENT_PACKAGES}#g; s#__CLIENT_NAMES__#${CLIENT_NAMES}#g; s#__CLIENT_DOWNLOAD_URL__#${CLIENT_DOWNLOAD_URL}#g" lib/main.dart
+          flutter pub add shared_preferences url_launcher android_intent_plus installed_apps
 
       - name: Build APK
         working-directory: ${{ steps.project.outputs.APP_DIR }}
