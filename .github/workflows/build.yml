@@ -438,15 +438,22 @@ jobs:
                     .map((e) => e.trim().toLowerCase())
                     .where((e) => e.isNotEmpty)
                     .toList();
-                final apps = await InstalledApps.getInstalledApps(true, false);
+                final apps = await InstalledApps.getInstalledApps();
                 for (final a in apps) {
-                  final label = (a.name ?? '').toString().toLowerCase();
-                  final pkg = (a.packageName ?? '').toString();
+                  final dynamic app = a;
+                  final label = (app.name ?? '').toString().toLowerCase();
+                  final pkg = (app.packageName ?? '').toString();
                   if (pkg.isEmpty) continue;
                   for (final n in names) {
                     if (label.contains(n)) {
-                      final ok = await InstalledApps.startApp(pkg);
-                      if (ok == true) return true;
+                      final intent = AndroidIntent(
+                        action: 'android.intent.action.MAIN',
+                        category: 'android.intent.category.LAUNCHER',
+                        package: pkg,
+                        flags: <int>[Flag.FLAG_ACTIVITY_NEW_TASK],
+                      );
+                      await intent.launch();
+                      return true;
                     }
                   }
                 }
